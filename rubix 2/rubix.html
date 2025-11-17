@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <meta charset = "UTF-8">
+        <meta name = "viewport" content="width=device-width, initial-scale=1.0">
+        
+        <title>
+            rubix cube solver
+        </title>
+    </head>
+    <body>
+        <h1>2x2 rubix cube solver</h1>
+        <input id="scramble" placeholder="Enter scramble">
+        <button id="solveBtn">Solve</button>
+        <pre id="output">Your output will appear here...</pre>
+
+        <script>
+            function makeSolvedCube(){
+                return{
+                p:[0,1,2,3,4,5,6,7],
+                o: [0,0,0,0,0,0,0,0]
+                }
+            };
+
+            function cloneCube(cube){
+                return{
+                p:cube.p.slice(),
+                o:cube.o.slice()
+                };
+            }
+
+            const MOVE_TABLE = {
+                U: {
+                    p: [3,0,1,2,4,5,6,7],
+                    o: [0,0,0,0,0,0,0,0]
+                },
+                R: {
+                    p: [0,5,2,3,4,6,1,7],
+                    o: [0,2,0,0,0,1,1,0]
+                },
+                F: {
+                    p: [1,5,2,0,4,3,6,7],
+                    o: [1,1,0,2,0,2,0,0]
+                },
+                D: {
+                    p: [0,1,2,3,7,4,5,6],
+                    o: [0,0,0,0,0,0,0,0]
+                },
+                L: {
+                    p: [0,1,3,7,2,5,6,4],
+                    o: [0,0,1,2,1,0,0,2]
+                },
+                B: {
+                    p: [0,1,2,3,5,6,7,4],
+                    o: [0,0,0,0,2,1,2,1]
+                }
+            };
+
+             const FACES = ["U","R","F","D","L","B"];
+   
+
+            function applySingleTurn(cube, move){
+                let def = MOVE_TABLE[move];
+                let newP = [];
+                let newO = [];
+
+                for(let i=0; i<8; i++){
+                    newP[i] = cube.p[def.p[i]];
+                    newO[i] = (cube.o[def.p[i]] + def.o[i]) % 3;
+                }
+
+                cube.p = newP;
+                cube.o = newO;
+            }
+
+            function applyMove(cube,token){
+                let face = token[0].toUpperCase();
+                if (!MOVE_TABLE[face]) return;
+                let mod = token[1] || "";
+                let turns = mod === "2" ? 2 : (mod === "'" ? 3 : 1);
+
+                for (let i=0; i<turns; i++){
+                    applySingleTurn(cube,face);
+                }
+            }
+
+            function applySequence(cube,seq){
+                if(!seq) return;
+                let tokens = seq.trim().split(/\s+/);
+                tokens.forEach(t => applyMove(cube,t));
+            }
+
+            function isSolved(cube){
+                for(let i=0;i<8;i++){
+                if (cube.p[i] !== i) return false;
+                if (cube.o[i] !== 0) return false;
+                }
+            return true;
+            }
+
+            function equals(a,b){
+                for(let i=0; i<8; i++){
+                if(a.p[i] != b.p[i] || a.o[i] != b.o[i]) return false;
+                }
+                return true;
+            }
+
+            function heuristic(c){
+                let bad = 0;
+                for(let i=0;i<8;i++){
+                    if(c.p[i] !== i || c.o[i] !== 0){
+                        bad++;
+                    }
+                }
+                return Math.ceil(bad/4);
+            }
+
+
+            function idaSolve(start, options = {}){
+                const goal = makeSolvedCube();
+                if(equals(start,goal)) return [];
+
+                const maxDepthCap = options.maxDepth || 14;
+                const timeCap = options.timeMs || 30000;
+
+                const t0 = performance.now();
+                const path = [];
+
+                function dfs(node,g,prevFace,bound){
+                    if(performance.now() - t0 > timeCap) return {type:'timeout'};
+
+                    const f = g + heuristic(node);
+                    if(f>bound) return {type:'cut' , min:f};
+
+                    if(equals(node,goal)) return {type:'found'};
+
+                    let nextMin = Infinity;
+
+                    for(let i=0;i<FACES.length;i++){
+                        const face = FACES[i];
+                        if(face === prevFace) continue;
+
+                        for(const turns of [1,2,3]){
+                            const child = cloneCube(node);
+                            for(let i=0;i<turns;i++){
+                                applySingleTurn(child,face);
+                            }
+                            const token = face + (turns===2 ? "2" : (turns===3 ? "'" : ""));
+                            path.push(token);
+
+                            const res = dfs(child,g+1,face,bound);
+                            if(res.type === 'found') return {type:'found'};
+                            if(res.type === 'timeout') return res;
+                            if(res.type === 'cut' && res.min < nextMin) nextMin = res.min;
+
+                            path.pop();
+
+                        }
+                    }
+                    return {type:'cut',min:nextMin};
+                }
+
+                    let bound = Math.max(heuristic(start),0);
+                    for(; bound<=maxDepthCap;bound++){
+                        path.length = 0;
+                        const res = dfs(cloneCube(start),0,null,bound);
+                        if(res.type === 'found') return path.slice();
+                        if(res.type === 'timeout') return null;
+                        
+                    }
+                    return null;
+                }
+            
+
+            const btn = document.getElementById("solveBtn");
+            const input = document.getElementById("scramble");
+            const out = document.getElementById("output");
+
+            function randomScramble(len = 10){
+                let result = [];
+                let last = "";
+
+                for(let i=0;i<len;i++){
+                    let move;
+                    do{
+                    move = FACES[Math.floor(Math.random() * FACES.length)];
+                    } while(move === last);
+                    last = move;
+
+                    const mods = ["","'","2"];
+                    move+= mods[Math.floor(Math.random() * 3)];
+                    result.push(move);
+
+                }
+                return result.join(" ");
+            }
+
+
+
+
+            btn.onclick = () => {
+                let seq = input.value.trim();
+
+                if(seq === ""){
+                    seq = randomScramble(9);
+                    input.value = seq;
+                }
+                
+                let cube = makeSolvedCube();
+                applySequence(cube,seq);
+              
+                out.textContent  = 
+                "Scramble " + seq + "\n\n";
+                out.textContent += "Solved?" + (isSolved(cube) ? "YES" : "NO") + "\n\n";
+
+                if(isSolved(cube)){
+                    out.textContent += "Cube already solved";
+                    return;
+                }
+
+                out.textContent = "Solving..." + "\n\n";
+                const tStart = performance.now();
+                const solution = idaSolve(cube, {maxDepth:14, timeMs:30000});
+                const tEnd = performance.now();
+
+                if(solution === null){
+                    out.textContent += "No solution found , try shorter scramble" + "\n\n";
+                    out.textContent += "Elapsed " + Math.round(tEnd-tStart) + " ms";
+
+                }else if(solution === undefined){
+                    out.textContent += "Solution is undefined";
+                   
+                }else{
+                    out.textContent += solution.join(" ") + "\n\n";
+                    out.textContent += "Elapsed " + Math.round(tEnd - tStart) + " ms";
+                }
+            };
+        </script>
+    </body>
+</html>
